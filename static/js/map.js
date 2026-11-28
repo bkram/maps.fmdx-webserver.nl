@@ -42,15 +42,6 @@ L.control.zoom({ position: 'bottomright' }).addTo(map);
 const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
 });
-const noLabels = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {
-  subdomains: 'abcd', maxZoom: 20, attribution: '&copy; OSM &copy; CARTO'
-});
-const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png', {
-  subdomains: 'abcd', maxZoom: 20, attribution: '&copy; OSM &copy; CARTO'
-});
-const voyager = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-  subdomains: 'abcd', maxZoom: 20, attribution: '&copy; OSM &copy; CARTO'
-});
 const hot = L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {
   maxZoom: 20, attribution: '&copy; OpenStreetMap contributors, Tiles style by Humanitarian OpenStreetMap Team'
 });
@@ -71,9 +62,6 @@ L.control.layers(
     'Satellite': satellite,
     'OSM Roads': osm,
     'OSM HOT': hot,
-    'Light': noLabels,
-    'Dark': dark,
-    'Voyager': voyager,
     'Topographic': topo,
     'Esri Streets': esriStreet
   },
@@ -113,6 +101,14 @@ const lockedMarkerIcon = L.divIcon({
   popupAnchor: [0, -28]
 });
 
+const unreachableMarkerIcon = L.divIcon({
+  className: 'receiver-pin receiver-pin--unreachable',
+  html: '<span class="receiver-pin__body"></span><span class="receiver-pin__shadow"></span>',
+  iconSize: [24, 34],
+  iconAnchor: [12, 32],
+  popupAnchor: [0, -28]
+});
+
 const widebandMarkerIcon = L.divIcon({
   className: 'receiver-pin receiver-pin--wideband',
   html: '<span class="receiver-pin__body"></span><span class="receiver-pin__shadow"></span>',
@@ -128,6 +124,13 @@ const sidebarEl   = document.getElementById('sidebar');
 const sideAvailableEl = document.getElementById('side-available');
 const sideLockedEl = document.getElementById('side-locked');
 const sideUnreachableEl = document.getElementById('side-unreachable');
+const sideSearchEl = document.getElementById('side-search');
+const sideEmptyEl = document.getElementById('side-empty');
+const sideDetailsEl = document.getElementById('side-details');
+const statusToggleEls = Array.from(document.querySelectorAll('.side-stat[data-status]'));
+const visibleStatuses = new Set(['available', 'locked', 'unreachable']);
+let searchTerms = [];
+let detailsId = null;
 const DESKTOP_MEDIA_QUERY = '(min-width: 901px)';
 const desktopMediaQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   ? window.matchMedia(DESKTOP_MEDIA_QUERY)
@@ -758,7 +761,10 @@ function setActive(id, { focus = false, zoomToCountry = false } = {}) {
     clearSelectedMarker();
   }
   selectedId = id;
-  if (id == null) return;
+  if (id == null) {
+    hideDetails();
+    return;
+  }
   const listItem = liById.get(id);
   if (listItem) listItem.classList.add('active');
   const marker = markerById.get(id);
@@ -810,16 +816,16 @@ function setActive(id, { focus = false, zoomToCountry = false } = {}) {
 }
 
 // ================ UI builders ================
-function addPin({ id, name, url, lat, lng, locked, wideband }) {
-  const icon = locked
-    ? lockedMarkerIcon
-    : (wideband ? widebandMarkerIcon : defaultMarkerIcon);
+function addPin({ id, name, lat, lng, locked, wideband, statusKind }) {
+  let icon = wideband ? widebandMarkerIcon : defaultMarkerIcon;
+  if (locked) icon = lockedMarkerIcon;
+  else if (statusKind === 'unreachable') icon = unreachableMarkerIcon;
   const m = L.marker([lat, lng], { icon }).addTo(markerGroup);
   markerById.set(id, m);
   m.bindTooltip(esc(name), { direction:'top', offset:[0,-22], className:'place-label' });
   m.on('click', () => {
     setActive(id);
-    if (url) window.open(url, '_blank', 'noopener');
+    showDetails(id);
   });
 }
 
@@ -837,6 +843,7 @@ function makeListItem(p) {
   if (p.locked) li.classList.add('locked');
   if (p.wideband) li.classList.add('wideband');
   if (!p.locked && !p.wideband) li.classList.add('default');
+  if (p.statusKind === 'unreachable') li.classList.add('unreachable');
 
   const flagEl = document.createElement('div');
   flagEl.className = 'flag';
@@ -895,12 +902,16 @@ function makeListItem(p) {
   li.append(meta);
   li.append(url);
 
-  li.addEventListener('click', () => setActive(p.id, { focus: true, zoomToCountry: true }));
+  const open = () => {
+    setActive(p.id, { focus: true });
+    showDetails(p.id);
+  };
+  li.addEventListener('click', open);
   li.addEventListener('keypress', e => {
     const key = e.key || e.code;
     if (key === 'Enter' || key === 'Space' || key === ' ' || key === 'Spacebar') {
       e.preventDefault();
-      setActive(p.id, { focus: true, zoomToCountry: true });
+      open();
     }
   });
   return li;
@@ -1241,6 +1252,208 @@ function updateSidebarStatusCounts(list) {
   sideUnreachableEl.textContent = String(unreachable);
 }
 
+// ================ Filters ================
+function entryIsVisible(entry) {
+  if (!entry || !visibleStatuses.has(entry.statusKind)) return false;
+  if (!searchTerms.length) return true;
+  const haystack = entry.searchText || '';
+  return searchTerms.every(term => haystack.includes(term));
+}
+
+function applyFilters() {
+  const list = Array.isArray(currentAdjustedList) ? currentAdjustedList : [];
+  let visibleCount = 0;
+  for (const entry of list) {
+    if (!entry) continue;
+    const visible = entryIsVisible(entry);
+    const li = liById.get(entry.id);
+    if (li) li.hidden = !visible;
+    const marker = markerById.get(entry.id);
+    if (marker) {
+      if (visible && !markerGroup.hasLayer(marker)) markerGroup.addLayer(marker);
+      if (!visible && markerGroup.hasLayer(marker)) markerGroup.removeLayer(marker);
+    }
+    if (visible) visibleCount += 1;
+  }
+  updateSidebarCount(visibleCount);
+  if (sideEmptyEl) sideEmptyEl.hidden = visibleCount > 0 || !list.length || detailsId != null;
+  if (selectedId != null) {
+    const selected = list.find(entry => entry && entry.id === selectedId);
+    if (selected && !entryIsVisible(selected)) setActive(null);
+  }
+}
+
+function setupFilters() {
+  statusToggleEls.forEach(button => {
+    button.addEventListener('click', () => {
+      const status = button.dataset.status;
+      const showing = visibleStatuses.has(status);
+      if (showing) visibleStatuses.delete(status); else visibleStatuses.add(status);
+      const label = button.querySelector('.side-stat__label');
+      const name = label ? label.textContent.trim().toLowerCase() : status;
+      button.setAttribute('aria-pressed', showing ? 'false' : 'true');
+      button.title = `${showing ? 'Show' : 'Hide'} ${name} webservers`;
+      applyFilters();
+    });
+  });
+
+  if (sideSearchEl) {
+    sideSearchEl.addEventListener('input', () => {
+      searchTerms = sideSearchEl.value.toLowerCase().split(/\s+/).filter(Boolean);
+      applyFilters();
+    });
+  }
+
+  const backButton = document.getElementById('details-back');
+  if (backButton) backButton.addEventListener('click', () => setActive(null));
+}
+
+// ================ Details panel ================
+const TUNER_LABELS = { tef: 'TEF668x', xdr: 'XDR-F1HD', sdr: 'SDR', si47xx: 'Si47xx' };
+const OS_LABELS = { linux: 'Linux', windows_nt: 'Windows', darwin: 'macOS' };
+const regionNames = typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function'
+  ? new Intl.DisplayNames(['en'], { type: 'region' })
+  : null;
+
+function countryDisplayName(iso2) {
+  if (!regionNames || !iso2) return null;
+  try {
+    return regionNames.of(iso2) || null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function tunerLabel(value) {
+  if (!value) return null;
+  return TUNER_LABELS[value.toLowerCase()] || value;
+}
+
+function safeHttpUrl(value) {
+  const text = cleanString(value);
+  if (!text) return null;
+  try {
+    const parsed = new URL(text);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.href : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+// Renders contact text, turning e-mail addresses and web links into links.
+function renderContact(container, text) {
+  container.textContent = '';
+  const pattern = /([^\s<>()]+@[^\s<>()]+\.[a-z]{2,})|(https?:\/\/[^\s<>()]+)/gi;
+  let lastIndex = 0;
+  let match;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) container.append(text.slice(lastIndex, match.index));
+    const link = document.createElement('a');
+    if (match[1]) {
+      link.href = `mailto:${match[1]}`;
+    } else {
+      const href = safeHttpUrl(match[2]);
+      if (!href) {
+        container.append(match[0]);
+        lastIndex = pattern.lastIndex;
+        continue;
+      }
+      link.href = href;
+      link.target = '_blank';
+      link.rel = 'noopener';
+    }
+    link.textContent = match[0];
+    container.append(link);
+    lastIndex = pattern.lastIndex;
+  }
+  if (lastIndex < text.length) container.append(text.slice(lastIndex));
+}
+
+function makeBadge(kind, text) {
+  const badge = document.createElement('span');
+  badge.className = `side-badge side-badge--${kind}`;
+  badge.textContent = text;
+  return badge;
+}
+
+function showDetails(id) {
+  if (!sideDetailsEl) return;
+  const entry = all.find(item => item && item.id === id);
+  if (!entry) return;
+  const d = entry.details || {};
+  detailsId = id;
+
+  document.getElementById('details-flag').textContent = iso2ToFlag(entry.displayISO2);
+  document.getElementById('details-name').textContent = entry.name || 'Unknown';
+  const place = [entry.locationLabel, entry.countryLabel].filter(Boolean).join(', ');
+  document.getElementById('details-location').textContent = place ? `Hosted near ${place}` : '';
+
+  const badges = document.getElementById('details-badges');
+  badges.textContent = '';
+  badges.append(makeBadge(entry.statusKind, entry.statusLabel));
+  if (entry.wideband) badges.append(makeBadge('wideband', 'Wideband'));
+  if (entry.supporter) badges.append(makeBadge('supporter', '★ Supporter'));
+
+  const connect = document.getElementById('details-connect');
+  const connectUrl = safeHttpUrl(entry.url);
+  connect.hidden = !connectUrl;
+  if (connectUrl) connect.href = connectUrl;
+
+  const channels = d.audioChannels === 1 ? 'Mono' : (d.audioChannels === 2 ? 'Stereo' : null);
+  const rows = [
+    ['Device', tunerLabel(d.tuner)],
+    ['Software', d.version ? `FM-DX Webserver ${d.version}` : null],
+    ['System', d.os ? (OS_LABELS[d.os.toLowerCase()] || d.os) : null],
+    ['Tune limit', entry.bwLimit],
+    ['Audio', [d.audioQuality ? d.audioQuality.replace(/k$/i, ' kbps') : null, channels].filter(Boolean).join(' · ') || null]
+  ];
+  const info = document.getElementById('details-info');
+  info.textContent = '';
+  for (const [label, value] of rows) {
+    if (!value) continue;
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = value;
+    info.append(dt, dd);
+  }
+
+  document.getElementById('details-desc-block').hidden = !d.desc;
+  document.getElementById('details-desc').textContent = d.desc || '';
+
+  document.getElementById('details-contact-block').hidden = !d.contact;
+  renderContact(document.getElementById('details-contact'), d.contact || '');
+
+  const sponsor = document.getElementById('details-sponsor');
+  const sponsorImg = document.getElementById('details-sponsor-img');
+  sponsor.hidden = !(d.sponsorUrl && d.sponsorImage);
+  if (!sponsor.hidden) {
+    sponsor.href = d.sponsorUrl;
+    sponsorImg.src = d.sponsorImage;
+  } else {
+    sponsorImg.removeAttribute('src');
+  }
+
+  sideDetailsEl.hidden = false;
+  sideDetailsEl.scrollTop = 0;
+  if (sidebarEl) sidebarEl.classList.add('map-sidebar--details');
+  if (sideListEl) sideListEl.hidden = true;
+  if (sideEmptyEl) sideEmptyEl.hidden = true;
+  if (sidebarHidden) setSidebarVisibility(false);
+}
+
+function hideDetails() {
+  if (!sideDetailsEl || detailsId == null) return;
+  const previousId = detailsId;
+  detailsId = null;
+  sideDetailsEl.hidden = true;
+  if (sidebarEl) sidebarEl.classList.remove('map-sidebar--details');
+  if (sideListEl) sideListEl.hidden = false;
+  applyFilters();
+  const li = liById.get(previousId);
+  if (li && typeof li.scrollIntoView === 'function') li.scrollIntoView({ block: 'nearest' });
+}
+
 // ================ Render ================
 function render() {
   markerGroup.clearLayers();
@@ -1284,8 +1497,8 @@ function render() {
     liById.set(p.id, el);
     if (sideListEl) sideListEl.appendChild(el);
   }
-  updateSidebarCount(list.length);
   updateSidebarStatusCounts(list);
+  applyFilters();
 
   if (!list.length) {
     map.setView([20, 0], 2);
@@ -1406,6 +1619,22 @@ async function load() {
 
     // The upstream API already resolves the nearest place ("hosted near").
     const locationLabel = cleanString(s ? s.city : null);
+    const countryLabel = countryDisplayName(displayISO2) || countryName || null;
+    const details = {
+      desc: cleanString(s ? s.desc : null),
+      contact: cleanString(s ? s.contact : null),
+      tuner: cleanString(s ? s.tuner : null),
+      version: cleanString(s ? s.version : null),
+      os: cleanString(s ? s.os : null),
+      audioQuality: cleanString(s ? s.audioQuality : null),
+      audioChannels: Number(s ? s.audioChannels : NaN),
+      sponsorUrl: safeHttpUrl(s ? s.sponsor_url : null),
+      sponsorImage: safeHttpUrl(s ? s.sponsor_image : null)
+    };
+    const searchText = [
+      s && s.name, locationLabel, countryLabel, displayISO2, trimmedUrl,
+      details.tuner, tunerLabel(details.tuner), details.version, details.os, statusLabel, details.desc
+    ].filter(Boolean).join(' ').toLowerCase();
 
     all.push({
       id: id++,
@@ -1426,7 +1655,10 @@ async function load() {
       wideband,
       supporter,
       bwLimit,
-      locationLabel
+      locationLabel,
+      countryLabel,
+      details,
+      searchText
     });
   }
   render();
@@ -1435,6 +1667,7 @@ async function load() {
 // ================ Boot ================
 document.addEventListener('DOMContentLoaded', () => {
   syncSidebarLayout();
+  setupFilters();
   map.on('click', () => setActive(null));
   map.on('zoomend', refreshMarkerOffsets);
   document.addEventListener('keydown', e => e.key==='Escape' && setActive(null));

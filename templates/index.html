@@ -58,22 +58,55 @@
             <h2 class="h5 mb-0">Webservers</h2>
             <span id="side-count" class="badge bg-primary-subtle text-light" aria-live="polite">0</span>
           </div>
-          <div class="side-stats" aria-label="Webserver status counts">
-            <div class="side-stat">
+          <div class="side-stats" role="group" aria-label="Show webservers by status">
+            <button type="button" class="side-stat side-stat--available" data-status="available" aria-pressed="true" title="Hide available webservers">
               <span class="side-stat__label">Available</span>
               <span id="side-available" class="side-stat__value">0</span>
-            </div>
-            <div class="side-stat">
+            </button>
+            <button type="button" class="side-stat side-stat--locked" data-status="locked" aria-pressed="true" title="Hide locked webservers">
               <span class="side-stat__label">Locked</span>
               <span id="side-locked" class="side-stat__value">0</span>
-            </div>
-            <div class="side-stat">
+            </button>
+            <button type="button" class="side-stat side-stat--unreachable" data-status="unreachable" aria-pressed="true" title="Hide unreachable webservers">
               <span class="side-stat__label">Unreachable</span>
               <span id="side-unreachable" class="side-stat__value">0</span>
-            </div>
+            </button>
+          </div>
+          <div class="side-search">
+            <label for="side-search" class="visually-hidden">Search webservers</label>
+            <input id="side-search" type="search" class="side-search__input" placeholder="Search name, place, tuner, version…" autocomplete="off" spellcheck="false">
           </div>
         </div>
+        <p id="side-empty" class="side-empty" hidden>No webservers match your filters.</p>
         <ul id="side-list" class="side-list list-unstyled mb-0"></ul>
+
+        <section id="side-details" class="side-details" hidden aria-live="polite" aria-labelledby="details-name">
+          <button type="button" id="details-back" class="side-details__back">
+            <span aria-hidden="true">&larr;</span> All webservers
+          </button>
+          <div class="side-details__head">
+            <span id="details-flag" class="flag" aria-hidden="true"></span>
+            <div>
+              <h3 id="details-name" class="side-details__name"></h3>
+              <p id="details-location" class="side-details__location"></p>
+            </div>
+          </div>
+          <div id="details-badges" class="side-meta side-details__badges"></div>
+          <a id="details-connect" class="side-details__connect" target="_blank" rel="noopener">Connect</a>
+          <dl id="details-info" class="side-details__info"></dl>
+          <div id="details-desc-block" class="side-details__block">
+            <h4 class="side-details__heading">Description</h4>
+            <p id="details-desc" class="side-details__text"></p>
+          </div>
+          <div id="details-contact-block" class="side-details__block">
+            <h4 class="side-details__heading">Owner contact</h4>
+            <p id="details-contact" class="side-details__text"></p>
+          </div>
+          <a id="details-sponsor" class="side-details__sponsor" target="_blank" rel="noopener sponsored">
+            <span class="side-details__heading">Sponsored by</span>
+            <img id="details-sponsor-img" alt="Sponsor" loading="lazy" referrerpolicy="no-referrer">
+          </a>
+        </section>
       </aside>
     </div>
   </main>
