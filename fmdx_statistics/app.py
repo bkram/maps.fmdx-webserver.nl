@@ -14,11 +14,8 @@ from flask import Flask, jsonify, render_template, request, url_for
 
 from . import cache as cache_backend
 from .countries import country_name, normalize_country
-from .geocoding import (
-    annotate_geocode_locations,
-    annotate_netherlands_locations,
-)
 from .receiver_blacklist import serialise_blacklist
+from .receivers import clean_city_names
 from .stats import WORLD_SCOPE_ALIASES, aggregate_stats, available_country_counts
 
 
@@ -173,8 +170,7 @@ def create_app():
         response = requests.get(app.config["REMOTE_API_URL"], timeout=10)
         response.raise_for_status()
         dataset = normalise_dataset(response.json())
-        annotate_geocode_locations(dataset)
-        annotate_netherlands_locations(dataset)
+        clean_city_names(dataset)
         return dataset
 
     def _get_dataset() -> list[dict[str, Any]]:

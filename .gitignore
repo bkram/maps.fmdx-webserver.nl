@@ -47,5 +47,3 @@ pip-wheel-metadata/
 instance/
 .webassets-cache
 
-# Generated geocoding cache
-data/rg_cities1000.csv

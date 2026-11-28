@@ -3,8 +3,7 @@ FROM python:3.14-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    RG_CITIES_DATA_PATH=/tmp/rg_cities1000.csv
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
 # Optional: curl for HEALTHCHECK
 RUN apt-get update && apt-get install -y --no-install-recommends curl \

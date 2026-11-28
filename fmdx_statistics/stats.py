@@ -3,7 +3,6 @@
 from urllib.parse import urlparse
 from collections import Counter, defaultdict
 
-from .geocoding import CityResult, lookup_city
 from .population import population_for_country, receivers_per_million
 from .receiver_blacklist import is_blacklisted_for_scope
 
@@ -12,28 +11,7 @@ from .detectors import os_family
 from .receivers import parse_coordinates
 from .tuners import tuner_family
 
-COUNTRY_FIELD_KEYS = ("countryCode", "country_code", "cc", "countryName", "country")
-
-SUBDIVISION_SCOPES = {
-    "nl": {
-        "label": "Provinces",
-        "country_codes": {"NL"},
-        "fields": ("nlProvince", "province", "state", "region"),
-        "geocode": True,
-    },
-    "us": {
-        "label": "States",
-        "country_codes": {"US"},
-        "fields": ("usState", "state", "province", "region"),
-        "geocode": True,
-    },
-    "jp": {
-        "label": "Prefectures",
-        "country_codes": {"JP"},
-        "fields": ("jpPrefecture", "prefecture", "province", "region"),
-        "geocode": True,
-    },
-}
+COUNTRY_FIELD_KEYS = ("country", "countryCode", "country_code", "cc", "countryName")
 
 WORLD_SCOPE_ALIASES = {"world", "global", "all", "worldwide"}
 
@@ -45,11 +23,7 @@ def available_country_counts(items: list[dict]) -> dict[str, int]:
 
     for item in items:
         lat, lng = parse_coordinates(item)
-        city: CityResult | None = None
-        if lat is not None and lng is not None:
-            city = lookup_city(lat, lng)
-
-        country_code = _resolve_country_code(item, lat, lng, city)
+        country_code = _resolve_country_code(item)
         if country_code == "??":
             continue
 
@@ -83,19 +57,8 @@ def _normalise_scope(scope: str | None) -> tuple[str, str | None]:
     return country_code.lower(), country_code
 
 
-def _resolve_country_code(
-    item: dict,
-    lat: float | None,
-    lng: float | None,
-    city: CityResult | None = None,
-) -> str:
-    """Map the raw country fields to an ISO2 code, mirroring the map heuristics."""
-
-    if city is None and lat is not None and lng is not None:
-        city = lookup_city(lat, lng)
-
-    if city is not None and city.country_code:
-        return city.country_code.upper()
+def _resolve_country_code(item: dict) -> str:
+    """Map the upstream country fields to an ISO2 code."""
 
     for key in COUNTRY_FIELD_KEYS:
         code = normalize_country(item.get(key))
@@ -141,54 +104,6 @@ def _is_supporter_url(value: object) -> bool:
     return "fmtuner.org" in text
 
 
-def _clean_label(value: object) -> str | None:
-    """Return a normalised label for subdivision counters."""
-
-    if value is None:
-        return None
-    text = str(value).strip()
-    return text or None
-
-
-def _resolve_subdivision(
-    scope: str,
-    item: dict,
-    lat: float | None,
-    lng: float | None,
-    country_code: str,
-    city: CityResult | None = None,
-) -> str | None:
-    """Determine the subdivision label for the configured *scope*."""
-
-    config = SUBDIVISION_SCOPES.get(scope)
-    if not config:
-        return None
-
-    if config["country_codes"] and country_code not in config["country_codes"]:
-        return None
-
-    for field in config.get("fields", ()):  # pragma: no cover - defensive loop
-        label = _clean_label(item.get(field))
-        if label:
-            return label
-
-    if not config.get("geocode"):
-        return None
-
-    if city is None:
-        if lat is None or lng is None:
-            return None
-        city = lookup_city(lat, lng)
-    if city is None:
-        return None
-
-    if city.country_code and config["country_codes"]:
-        if city.country_code.upper() not in config["country_codes"]:
-            return None
-
-    return _clean_label(city.admin1)
-
-
 def aggregate_stats(items: list[dict], scope: str | None = None) -> dict:
     """Aggregate statistics from a dataset of receivers."""
 
@@ -207,16 +122,10 @@ def aggregate_stats(items: list[dict], scope: str | None = None) -> dict:
     audio_channels_counter = Counter()
     supporters_total = 0
     os_by_country = defaultdict(Counter)
-    os_by_subdivision = defaultdict(Counter)
-    subdivisions_counter = Counter()
 
     for it in items:
         lat, lng = parse_coordinates(it)
-        city: CityResult | None = None
-        if lat is not None and lng is not None:
-            city = lookup_city(lat, lng)
-
-        resolved_country = _resolve_country_code(it, lat, lng, city)
+        resolved_country = _resolve_country_code(it)
 
         if restrict_to_scope and resolved_country != restrict_to_scope:
             continue
@@ -237,13 +146,6 @@ def aggregate_stats(items: list[dict], scope: str | None = None) -> dict:
         os_family_counter[fam] += 1
         os_by_country[country_code][fam] += 1
 
-        subdivision_label = _resolve_subdivision(
-            normalized_scope, it, lat, lng, country_code, city
-        )
-        if subdivision_label:
-            subdivisions_counter[subdivision_label] += 1
-            os_by_subdivision[subdivision_label][fam] += 1
-
         tuner_str = (it.get("tuner") or "Unknown").strip()
         tuner_counter[tuner_str] += 1
         tuner_arch_counter[tuner_family(tuner_str)] += 1
@@ -261,7 +163,7 @@ def aggregate_stats(items: list[dict], scope: str | None = None) -> dict:
         elif status == 1:
             status_counter["public"] += 1
         else:
-            status_counter["unknown"] += 1
+            status_counter["unreachable"] += 1
 
     countries_covered = len([c for c in countries_counter if c != "??"])
     by_country_population: dict[str, int] = {}
@@ -318,13 +220,6 @@ def aggregate_stats(items: list[dict], scope: str | None = None) -> dict:
         "byOsFamily": dict(os_family_counter),
         "osByCountry": {
             country: dict(counter) for country, counter in os_by_country.items()
-        },
-        "osBySubdivision": {
-            name: dict(counter) for name, counter in os_by_subdivision.items()
-        },
-        "subdivisions": {
-            "label": SUBDIVISION_SCOPES.get(normalized_scope, {}).get("label"),
-            "counts": dict(subdivisions_counter),
         },
         "byTuner": dict(tuner_counter),
         "byTunerArch": dict(tuner_arch_counter),

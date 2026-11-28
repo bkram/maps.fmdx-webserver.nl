@@ -10,8 +10,10 @@ It serves:
 - `/api/servers` for the receiver dataset plus blacklist metadata
 - `/api/stats` for computed statistics JSON
 
-The app fetches receiver data from a remote API and enriches receiver
-coordinates with cached reverse-geocoded location data.
+The app fetches receiver data from a remote API. Location ("hosted near")
+and country come straight from the upstream `city` and `country` fields;
+administrative prefixes such as "Gemeente" or "Dimos" are stripped from the
+city name.
 
 ## Repository Layout
 
@@ -22,7 +24,6 @@ coordinates with cached reverse-geocoded location data.
 │   ├── cache.py
 │   ├── countries.py
 │   ├── detectors.py
-│   ├── geocoding.py
 │   ├── population.py
 │   ├── receiver_blacklist.py
 │   ├── receivers.py
@@ -82,28 +83,11 @@ Environment variables:
 - `PORT`: HTTP port, default `9090`
 - `REDIS_URL`: Redis connection URL, default `redis://redis:6379/0`
 
-## Reverse Geocoding Data
-
-The app uses a cached city dataset for reverse geocoding. By default it reads
-`data/rg_cities1000.csv`.
-
-If the file is missing, the app downloads the GeoNames `cities1000.zip`
-dataset and supporting admin-code tables, converts them to
-`data/rg_cities1000.csv`, and reuses that file on later starts.
-
-That CSV is generated runtime cache data and should not be committed to git.
-The dataset is loaded lazily, so the app can start before the cache exists.
+## Upstream Outages
 
 If the upstream receiver feed is unavailable and there is no cached dataset,
 the JSON API returns HTTP `503`. The HTML pages still render and show a warning
 banner so the UI remains reachable during upstream outages.
-
-Optional environment variables:
-
-- `RG_CITIES_DATA_PATH`: override the local CSV path
-- `RG_CITIES_DATA_URL`: override the source dataset URL
-- `RG_ADMIN1_CODES_URL`: override the admin1 source URL
-- `RG_ADMIN2_CODES_URL`: override the admin2 source URL
 
 ## Docker
 
@@ -116,14 +100,12 @@ docker build -t fmdx-statistics .
 Run it:
 
 ```bash
-docker run --rm -p 8000:8000 \
+docker run --rm -p 9090:9090 \
   -e REMOTE_API_URL=https://servers.fmdx.org/api/ \
   fmdx-statistics
 ```
 
-The container runs Gunicorn and exposes port `8000`.
-It stores the generated geocoder CSV under `/tmp/rg_cities1000.csv` so the
-non-root runtime user can write the cache.
+The container runs Gunicorn and exposes port `9090`.
 Its health check uses `/healthz` instead of the main HTML pages.
 
 ### Docker Compose
@@ -168,5 +150,3 @@ docker network create frontend
 
 - `data/receiver_blacklist.yaml`: receiver blacklist metadata exposed by
   `/api/servers`
-- `data/rg_cities1000.csv`: generated reverse-geocoder cache file created on
-  demand and ignored by git

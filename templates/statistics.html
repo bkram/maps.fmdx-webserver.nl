@@ -335,13 +335,6 @@
       const byContinentPerMillion = stats.byContinentPerMillion || {};
       const osByCountry = stats.osByCountry || {};
       const byCountryPerMillion = stats.byCountryPerMillion || {};
-      const osBySubdivision = stats.osBySubdivision || {};
-      const subdivisions = stats.subdivisions || {};
-      const subdivisionEntries = Object.entries(subdivisions.counts || {})
-        .filter(([, value]) => Number(value) > 0)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 12);
-      const hasSubdivisions = subdivisionEntries.length > 0 && typeof subdivisions.label === 'string';
 
       fillTbody(
         'tbl-continents',
@@ -351,9 +344,6 @@
         key => formatPerMillion(byContinentPerMillion?.[key])
       );
 
-      const countriesHeading = document.getElementById('tbl-countries-heading');
-      const perCapitaHeading = document.getElementById('tbl-countries-per-capita-heading');
-      const osHeading = document.getElementById('country-os-heading');
       const worldwideSection = document.getElementById('section-worldwide-summary');
       const countryOsSection = document.getElementById('section-country-os');
 
@@ -361,51 +351,24 @@
         worldwideSection.classList.toggle('d-none', !isWorldScope);
       }
 
-      if (hasSubdivisions) {
-        if (countryOsSection) countryOsSection.classList.remove('d-none');
-        const label = String(subdivisions.label || 'Regions');
-        if (countriesHeading) {
-          countriesHeading.textContent = `Top ${label.toLowerCase()}`;
-        }
-        if (perCapitaHeading) {
-          perCapitaHeading.textContent = 'Per 1M';
-          perCapitaHeading.classList.add('d-none');
-        }
-        if (osHeading) {
-          osHeading.textContent = `${label} OS mix`;
-        }
-        fillTbody('tbl-countries', subdivisionEntries, total, value => value || 'Unknown', null);
-        renderCountryOsTables(subdivisionEntries, osBySubdivision, {
-          labelFn: value => value || 'Unknown',
-          showCode: false,
-          emptyMessage: `No ${label.toLowerCase()} data available.`,
-        });
-      } else {
-        if (countryOsSection) countryOsSection.classList.toggle('d-none', !isWorldScope);
-        if (countriesHeading) countriesHeading.textContent = 'Top countries';
-        if (perCapitaHeading) {
-          perCapitaHeading.textContent = 'Per 1M';
-          perCapitaHeading.classList.remove('d-none');
-        }
-        if (osHeading) osHeading.textContent = 'OS mix by top countries';
+      if (countryOsSection) countryOsSection.classList.toggle('d-none', !isWorldScope);
 
-        if (isWorldScope) {
-          const countries = Object.entries(stats.byCountry || {})
-            .filter(([c, n]) => {
-              const code = (c || '').trim().toUpperCase();
-              return code && code !== '??' && Number(n) > 0;
-            })
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 12);
-          fillTbody(
-            'tbl-countries',
-            countries,
-            total,
-            formatCountryLabel,
-            code => formatPerMillion(byCountryPerMillion?.[code])
-          );
-          renderCountryOsTables(countries, osByCountry);
-        }
+      if (isWorldScope) {
+        const countries = Object.entries(stats.byCountry || {})
+          .filter(([c, n]) => {
+            const code = (c || '').trim().toUpperCase();
+            return code && code !== '??' && Number(n) > 0;
+          })
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 12);
+        fillTbody(
+          'tbl-countries',
+          countries,
+          total,
+          formatCountryLabel,
+          code => formatPerMillion(byCountryPerMillion?.[code])
+        );
+        renderCountryOsTables(countries, osByCountry);
       }
 
       const tuners = Object.entries(stats.byTuner || {})

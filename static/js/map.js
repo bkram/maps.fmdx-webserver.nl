@@ -273,17 +273,6 @@ const cleanString = (value) =>
 
 const COORD_MATCH_TOLERANCE = 1e-5;
 
-const pickField = (source, keys) => {
-  if (!source || typeof source !== 'object' || !Array.isArray(keys)) return null;
-  for (let i = 0; i < keys.length; i += 1) {
-    const key = keys[i];
-    if (!key || typeof key !== 'string') continue;
-    const value = cleanString(source[key]);
-    if (value) return value;
-  }
-  return null;
-};
-
 const normalizeUrl = (value) => {
   if (value === null || value === undefined) return null;
 
@@ -665,10 +654,6 @@ function matchesScope(p) {
 
   if (p.countryISO2) candidates.push(p.countryISO2);
   if (p.displayISO2) candidates.push(p.displayISO2);
-  if (p.geocode && typeof p.geocode === 'object') {
-    if (p.geocode.countryCode) candidates.push(p.geocode.countryCode);
-    if (p.geocode.cc) candidates.push(p.geocode.cc);
-  }
   if (p.countryText) candidates.push(p.countryText);
 
   for (let i = 0; i < candidates.length; i += 1) {
@@ -735,8 +720,7 @@ function resolveEntryCountryCode(entry) {
   const candidates = [
     entry.countryISO2,
     entry.displayISO2,
-    entry.countryText,
-    entry.geocode && typeof entry.geocode === 'object' ? entry.geocode.countryCode : null
+    entry.countryText
   ];
 
   for (let i = 0; i < candidates.length; i += 1) {
@@ -1367,28 +1351,6 @@ async function load() {
 
     const rawUrlValue = (s && typeof s.url === 'string') ? s.url : null;
 
-    const geocodeSource = s && typeof s.geocode === 'object' ? s.geocode : null;
-    let geocode = null;
-    if (geocodeSource) {
-      const geocodeCity = cleanString(geocodeSource.city || geocodeSource.name);
-      const geocodeAdmin1 = cleanString(geocodeSource.admin1 || geocodeSource.state);
-      const geocodeAdmin2 = cleanString(geocodeSource.admin2 || geocodeSource.county);
-      const geocodeCountryCodeRaw = cleanString(geocodeSource.countryCode || geocodeSource.cc);
-      const geocodeCountryCode = geocodeCountryCodeRaw
-        ? geocodeCountryCodeRaw.toUpperCase()
-        : null;
-
-      const payload = {};
-      if (geocodeCity) payload.city = geocodeCity;
-      if (geocodeAdmin1) payload.admin1 = geocodeAdmin1;
-      if (geocodeAdmin2) payload.admin2 = geocodeAdmin2;
-      if (geocodeCountryCode) payload.countryCode = geocodeCountryCode;
-
-      if (Object.keys(payload).length) {
-        geocode = payload;
-      }
-    }
-
     const statusField = s ? s.status : null;
     const statusRaw = cleanString(statusField);
     const statusValue = typeof statusField === 'number'
@@ -1406,7 +1368,6 @@ async function load() {
     const countryName = cleanString(s ? s.countryName : null) || null;
 
     const countryCandidates = [
-      geocode ? geocode.countryCode : null,
       countryCodeField,
       rawCountry,
       countryName
@@ -1443,42 +1404,8 @@ async function load() {
     const bwLimit = cleanString(rawBwLimit);
     const wideband = detectExtendedRange(s);
 
-    const cityField = pickField(s, ['city', 'town', 'locality', 'nlCity']);
-    const regionField = pickField(s, [
-      'region',
-      'state',
-      'province',
-      'prefecture',
-      'stateName',
-      'countrySubdivision',
-      'usState',
-      'jpPrefecture',
-      'nlProvince'
-    ]);
-    const admin2Field = pickField(s, ['municipality', 'county', 'district', 'admin2', 'nlMunicipality']);
-
-    const geocodeCity = geocode && geocode.city ? geocode.city : null;
-    const geocodeAdmin1 = geocode && geocode.admin1 ? geocode.admin1 : null;
-    const geocodeAdmin2 = geocode && geocode.admin2 ? geocode.admin2 : null;
-
-    const resolvedCity = cityField || geocodeCity;
-    const resolvedAdmin2 = admin2Field || geocodeAdmin2;
-    const resolvedRegion = regionField || geocodeAdmin1;
-
-    let locationLabel = null;
-    if (resolvedCity && resolvedRegion) {
-      locationLabel = `${resolvedCity}, ${resolvedRegion}`;
-    } else if (resolvedCity && resolvedAdmin2) {
-      locationLabel = `${resolvedCity}, ${resolvedAdmin2}`;
-    } else if (resolvedCity) {
-      locationLabel = resolvedCity;
-    } else if (resolvedAdmin2 && resolvedRegion) {
-      locationLabel = `${resolvedAdmin2}, ${resolvedRegion}`;
-    } else if (resolvedRegion) {
-      locationLabel = resolvedRegion;
-    } else if (resolvedAdmin2) {
-      locationLabel = resolvedAdmin2;
-    }
+    // The upstream API already resolves the nearest place ("hosted near").
+    const locationLabel = cleanString(s ? s.city : null);
 
     all.push({
       id: id++,
@@ -1499,8 +1426,7 @@ async function load() {
       wideband,
       supporter,
       bwLimit,
-      locationLabel,
-      geocode
+      locationLabel
     });
   }
   render();

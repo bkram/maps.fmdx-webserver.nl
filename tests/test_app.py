@@ -38,10 +38,6 @@ def test_api_servers_uses_remote_dataset(monkeypatch):
     ]
 
     set_backend(InMemoryCache())
-    monkeypatch.setattr(app_module, "annotate_geocode_locations", lambda items: None)
-    monkeypatch.setattr(
-        app_module, "annotate_netherlands_locations", lambda items: None
-    )
     monkeypatch.setattr(
         app_module.requests,
         "get",
@@ -61,10 +57,6 @@ def test_api_stats_passes_scope_to_aggregator(monkeypatch):
     dataset = [{"name": "Scoped Receiver", "url": "https://example.test/rx"}]
 
     set_backend(InMemoryCache())
-    monkeypatch.setattr(app_module, "annotate_geocode_locations", lambda items: None)
-    monkeypatch.setattr(
-        app_module, "annotate_netherlands_locations", lambda items: None
-    )
     monkeypatch.setattr(
         app_module.requests,
         "get",

@@ -1,9 +1,34 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 Coordinates = tuple[float | None, float | None]
+
+# Administrative prefixes in the upstream ``city`` field ("Gemeente Zwolle",
+# "Dimos Patras", "Okres Senec", "Township of Egelston"). Only prefixes are
+# stripped: suffixes such as "Rayon" or "Jaras" follow an adjective form.
+_CITY_PREFIX = re.compile(r"^(?:gemeente|dimos|okres|(?:township|city|town) of)\s+", re.I)
+_TRAILING_PARENTHESES = re.compile(r"\s*\([^)]*\)\s*$")
+
+
+def clean_city_name(value: object) -> str | None:
+    """Return the upstream city name without administrative prefixes."""
+
+    if not isinstance(value, str):
+        return None
+    text = _TRAILING_PARENTHESES.sub("", value.strip())
+    cleaned = _CITY_PREFIX.sub("", text).strip()
+    return cleaned or text or None
+
+
+def clean_city_names(items: list[dict]) -> None:
+    """Normalise the ``city`` field of every receiver in place."""
+
+    for item in items:
+        if "city" in item:
+            item["city"] = clean_city_name(item.get("city"))
 
 
 def _coerce_float(value: Any) -> float | None:
